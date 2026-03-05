@@ -1,0 +1,314 @@
+# Golden Set - Ground Truth 데이터셋
+# ===================================
+#
+# 목적: NL2SQL 시스템의 정확도를 정량적으로 측정하기 위한 검증된 데이터셋
+#
+# 사용법:
+#   python -m evaluation.nl2sql_eval --golden
+#
+# 선정 기준:
+#   1. 도메인 전문가가 검증한 쿼리만 포함
+#   2. 다양한 난이도와 카테고리 분포
+#   3. 시간 의존적 쿼리는 is_time_dependent: true 표시
+#
+# 필드 설명:
+#   - id: 고유 식별자
+#   - question: 자연어 질문
+#   - expected_sql: 정답 SQL
+#   - category: 카테고리 (매출, 상품, 주문, 고객, 통계 등)
+#   - difficulty: 난이도 (easy, medium, hard)
+#   - tables: 사용 테이블 목록
+#   - is_time_dependent: 시간 의존적 쿼리 여부
+
+# =============================================================================
+# Easy: 단일 테이블, 1-2 조건 (목표 정확도: 90%)
+# =============================================================================
+
+- id: golden_001
+  question: "오늘 총 매출 얼마야?"
+  expected_sql: |
+    SELECT
+        DATE(created_at) AS '날짜',
+        COUNT(*) AS '주문건수',
+        SUM(total_amount) AS '총매출'
+    FROM orders
+    WHERE DATE(created_at) = CURDATE()
+        AND status = 'paid'
+        AND refund_status != 'full_refund'
+  category: 매출
+  difficulty: easy
+  tables: [orders]
+  is_time_dependent: true
+
+- id: golden_002
+  question: "상품번호 1 정보 알려줘"
+  expected_sql: |
+    SELECT
+        p.product_id,
+        p.name AS '상품명',
+        p.price,
+        p.stock,
+        p.status,
+        p.created_at
+    FROM products p
+    WHERE p.product_id = 1
+  category: 상품
+  difficulty: easy
+  tables: [products]
+  is_time_dependent: false
+
+- id: golden_003
+  question: "최근 주문 10건 보여줘"
+  expected_sql: |
+    SELECT
+        o.order_number,
+        o.created_at,
+        o.total_amount,
+        o.status
+    FROM orders o
+    ORDER BY o.created_at DESC
+    LIMIT 10
+  category: 주문
+  difficulty: easy
+  tables: [orders]
+  is_time_dependent: false
+
+- id: golden_004
+  question: "고객번호 1 정보 조회"
+  expected_sql: |
+    SELECT
+        customer_id,
+        email,
+        name,
+        phone,
+        grade,
+        created_at
+    FROM customers
+    WHERE customer_id = 1
+  category: 고객
+  difficulty: easy
+  tables: [customers]
+  is_time_dependent: false
+
+- id: golden_005
+  question: "활성 쿠폰 목록 보여줘"
+  expected_sql: |
+    SELECT
+        code,
+        name,
+        discount_type,
+        discount_value,
+        start_date,
+        end_date
+    FROM coupons
+    WHERE status = 'active'
+  category: 프로모션
+  difficulty: easy
+  tables: [coupons]
+  is_time_dependent: false
+
+# =============================================================================
+# Medium: 2-3 테이블 JOIN, GROUP BY (목표 정확도: 75%)
+# =============================================================================
+
+- id: golden_006
+  question: "이번 달 결제수단별 매출"
+  expected_sql: |
+    SELECT
+        p.method AS '결제수단',
+        COUNT(*) AS '건수',
+        SUM(p.amount) AS '매출액'
+    FROM payments p
+    JOIN orders o ON p.order_id = o.order_id
+    WHERE p.status = 'completed'
+        AND o.refund_status != 'full_refund'
+        AND DATE_FORMAT(p.paid_at, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m')
+    GROUP BY p.method
+    ORDER BY SUM(p.amount) DESC
+  category: 매출
+  difficulty: medium
+  tables: [payments, orders]
+  is_time_dependent: true
+
+- id: golden_007
+  question: "판매자별 상품 수와 평균 가격"
+  expected_sql: |
+    SELECT
+        s.name AS '판매자',
+        COUNT(p.product_id) AS '상품수',
+        ROUND(AVG(p.price), 0) AS '평균가격'
+    FROM sellers s
+    JOIN products p ON s.seller_id = p.seller_id
+    WHERE p.status = 'active'
+    GROUP BY s.seller_id, s.name
+    ORDER BY COUNT(p.product_id) DESC
+  category: 판매자
+  difficulty: medium
+  tables: [sellers, products]
+  is_time_dependent: false
+
+- id: golden_008
+  question: "카테고리별 평균 평점 높은 순으로"
+  expected_sql: |
+    SELECT
+        pc.name AS '카테고리',
+        COUNT(r.review_id) AS '리뷰수',
+        ROUND(AVG(r.rating), 1) AS '평균평점'
+    FROM product_categories pc
+    JOIN products p ON pc.category_id = p.category_id
+    JOIN reviews r ON p.product_id = r.product_id
+    GROUP BY pc.category_id, pc.name
+    ORDER BY AVG(r.rating) DESC
+  category: 리뷰
+  difficulty: medium
+  tables: [product_categories, products, reviews]
+  is_time_dependent: false
+
+- id: golden_009
+  question: "환불 요청 중인 주문 목록"
+  expected_sql: |
+    SELECT
+        o.order_number,
+        c.name AS '고객명',
+        o.total_amount,
+        r.reason AS '환불사유',
+        r.amount AS '환불금액',
+        r.created_at AS '요청일'
+    FROM refunds r
+    JOIN orders o ON r.order_id = o.order_id
+    JOIN customers c ON o.customer_id = c.customer_id
+    WHERE r.status IN ('requested', 'approved')
+    ORDER BY r.created_at DESC
+  category: 결제
+  difficulty: medium
+  tables: [refunds, orders, customers]
+  is_time_dependent: false
+
+- id: golden_010
+  question: "배송 중인 주문 현황"
+  expected_sql: |
+    SELECT
+        o.order_number,
+        c.name AS '고객명',
+        s.carrier AS '택배사',
+        s.tracking_number AS '송장번호',
+        s.shipped_at AS '발송일',
+        s.address AS '배송지'
+    FROM shipping s
+    JOIN orders o ON s.order_id = o.order_id
+    JOIN customers c ON o.customer_id = c.customer_id
+    WHERE s.status = 'in_transit'
+    ORDER BY s.shipped_at DESC
+  category: 배송
+  difficulty: medium
+  tables: [shipping, orders, customers]
+  is_time_dependent: false
+
+# =============================================================================
+# Hard: 복합 JOIN, 서브쿼리, 집계 (목표 정확도: 60%)
+# =============================================================================
+
+- id: golden_011
+  question: "고객 등급별 평균 주문 금액과 주문 횟수"
+  expected_sql: |
+    SELECT
+        c.grade AS '등급',
+        COUNT(o.order_id) AS '주문횟수',
+        ROUND(AVG(o.total_amount), 0) AS '평균주문금액',
+        SUM(o.total_amount) AS '총주문금액'
+    FROM customers c
+    JOIN orders o ON c.customer_id = o.customer_id
+    WHERE o.status = 'paid'
+        AND o.refund_status != 'full_refund'
+    GROUP BY c.grade
+    ORDER BY AVG(o.total_amount) DESC
+  category: 고객
+  difficulty: hard
+  tables: [customers, orders]
+  is_time_dependent: false
+
+- id: golden_012
+  question: "상품별 마진율 높은 순 TOP 10"
+  expected_sql: |
+    SELECT
+        p.name AS '상품명',
+        p.price AS '판매가',
+        p.cost_price AS '원가',
+        ROUND((p.price - p.cost_price) / NULLIF(p.price, 0) * 100, 1) AS '마진율(%)'
+    FROM products p
+    WHERE p.cost_price IS NOT NULL
+        AND p.status = 'active'
+    ORDER BY (p.price - p.cost_price) / NULLIF(p.price, 0) DESC
+    LIMIT 10
+  category: 상품
+  difficulty: hard
+  tables: [products]
+  is_time_dependent: false
+
+- id: golden_013
+  question: "최근 한 달 일별 매출 추이"
+  expected_sql: |
+    SELECT
+        DATE(o.created_at) AS '날짜',
+        COUNT(*) AS '주문건수',
+        SUM(o.total_amount) AS '매출'
+    FROM orders o
+    WHERE o.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 MONTH)
+        AND o.status != 'cancelled'
+        AND o.refund_status != 'full_refund'
+    GROUP BY DATE(o.created_at)
+    ORDER BY DATE(o.created_at)
+  category: 매출
+  difficulty: hard
+  tables: [orders]
+  is_time_dependent: true
+
+- id: golden_014
+  question: "3회 이상 구매한 고객 중 리뷰를 남기지 않은 고객"
+  expected_sql: |
+    SELECT
+        c.name AS '고객명',
+        c.email,
+        COUNT(o.order_id) AS '주문횟수'
+    FROM customers c
+    JOIN orders o ON c.customer_id = o.customer_id
+    WHERE o.status != 'cancelled'
+        AND NOT EXISTS (
+            SELECT 1
+            FROM reviews r
+            WHERE r.customer_id = c.customer_id
+        )
+    GROUP BY c.customer_id, c.name, c.email
+    HAVING COUNT(o.order_id) >= 3
+    ORDER BY COUNT(o.order_id) DESC
+  category: 고객
+  difficulty: hard
+  tables: [customers, orders, reviews]
+  is_time_dependent: false
+
+- id: golden_015
+  question: "판매자별 이번 달 매출과 환불 금액 비교"
+  expected_sql: |
+    SELECT
+        s.name AS '판매자',
+        SUM(oi.total_price) AS '총매출',
+        IFNULL(SUM(ref.refund_amount), 0) AS '환불금액',
+        SUM(oi.total_price) - IFNULL(SUM(ref.refund_amount), 0) AS '순매출'
+    FROM sellers s
+    JOIN products p ON s.seller_id = p.seller_id
+    JOIN order_items oi ON p.product_id = oi.product_id
+    JOIN orders o ON oi.order_id = o.order_id
+    LEFT JOIN (
+        SELECT r.order_id, SUM(r.amount) AS refund_amount
+        FROM refunds r
+        WHERE r.status IN ('approved', 'completed')
+        GROUP BY r.order_id
+    ) ref ON o.order_id = ref.order_id
+    WHERE DATE_FORMAT(o.created_at, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m')
+        AND o.status != 'cancelled'
+    GROUP BY s.seller_id, s.name
+    ORDER BY SUM(oi.total_price) DESC
+  category: 판매자
+  difficulty: hard
+  tables: [sellers, products, order_items, orders, refunds]
+  is_time_dependent: true

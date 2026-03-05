@@ -1,0 +1,10 @@
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: ecommerce
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./sample_data/init_db.sql:/docker-entrypoint-initdb.d/init.sql
